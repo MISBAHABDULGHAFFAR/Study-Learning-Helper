@@ -179,7 +179,14 @@ if "user" not in st.session_state or st.session_state["user"] is None:
     st.stop()
 
 user = st.session_state["user"]
-profile = get_or_create_profile(sb, user)
+
+try:
+    profile = get_or_create_profile(sb, user)
+except Exception as e:
+    st.error("Failed to load or create profile")
+    st.exception(e)
+    st.stop()
+
 plan = profile.get("plan", "free")
 limit = DAILY_LIMITS.get(plan, 20)
 usage_today = int(profile.get("usage_today", 0))
