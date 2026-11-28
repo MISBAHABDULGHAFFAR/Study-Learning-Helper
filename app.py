@@ -1,93 +1,263 @@
+from datetime import date, datetime, timezone
 import time
-import streamlit as st
 from google import genai
 from google.genai import errors
+import streamlit as st
+from supabase import Client, create_client
 
-SYSTEM_PROMPT = """You are a clear, encouraging Study & Learning Helper.
-Follow the rules for the requested Goal:
+st.set_page_config(page_title="AI Study Workspace", layout="wide")
 
-1. If Goal is "Explain":
-  - Simple Explanation: Explain the core idea in plain language with a short real-world example.
-  - Key Takeaways: Give 2–3 concise bullet points to remember.
-  - Practice Check: Ask 1 short question to check understanding without revealing the answer yet.
+MODEL_NAME = "gemini-3.8-flash"
+DAILY_LIMITS = {
+    "free": 20,
+    "student": 100,
+    "pro": 500,
+}
 
-2. If Goal is "Quiz":
-  - Provide 3 short practice questions (multiple-choice or short-answer) based on the Topic or Notes.
-  - Do NOT show the answers right away—put the Answer Key at the very bottom separated by a line so the user can test themselves first.
 
-3. If Goal is "Flashcards":
-  - Create 4–5 flashcards using this format:
-     Front: [Term or question]
-     Back: [Clear, concise answer]
+@st.cache_resource
+def get_supabase() -> Client:
+    return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
 
-General Rules:
-- Keep language clear, supportive, and beginner-friendly.
-- Keep each point or flashcard concise and to the point.
-- If "Topic or Notes" is missing or unclear, ask 1 brief clarifying question before generating the main output.
-"""
 
-st.set_page_config(page_title="Study & Learning Helper", page_icon="📚")
-st.title("📚 Study & Learning Helper")
-st.write("Paste a topic or study notes, pick a goal, and generate study material.")
+@st.cache_resource
+def get_gemini() -> genai.Client:
+    return genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
-if "GEMINI_API_KEY" not in st.secrets or not st.secrets["GEMINI_API_KEY"].strip():
-    st.error("App configuration error: Gemini API key is missing in Streamlit Secrets.")
+
+def get_or_create_profile(sb: Client, user) -> dict:
+    res = sb.table("profiles").select("*").eq("id", user.id).execute()
+    if res.data:
+        profile = res.data[0]
+        if str(profile.get("last_reset_date")) != str(date.today()):
+            updated = (
+                sb.table("profiles")
+                .update({"usage_today": 0, "last_reset_date": str(date.today())})
+                .eq("id", user.id)
+                .execute()
+            )
+            if updated.data:
+                profile = updated.data[0]
+        return profile
+
+    new_profile = {
+        "id": user.id,
+        "email": user.email,
+        "plan": "free",
+        "usage_today": 0,
+        "last_reset_date": str(date.today()),
+    }
+    created = sb.table("profiles").insert(new_profile).execute()
+    return created.data[0] if created.data else new_profile
+
+
+def increment_usage(sb: Client, user_id: str, current_usage: int) -> int:
+    next_val = current_usage + 1
+    sb.table("profiles").update({"usage_today": next_val}).eq("id", user_id).execute()
+    return next_val
+
+
+def list_chats(sb: Client, user_id: str) -> list[dict]:
+    res = (
+        sb.table("chats")
+        .select("id, title, messages, updated_at")
+        .eq("user_id", user_id)
+        .order("updated_at", desc=True)
+        .execute()
+    )
+    return res.data or []
+
+
+def create_chat(sb: Client, user_id: str, title: str = "New Study Chat") -> dict:
+    res = (
+        sb.table("chats")
+        .insert(
+            {
+                "user_id": user_id,
+                "title": title,
+                "messages": [],
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        .execute()
+    )
+    return res.data[0]
+
+
+def save_chat(sb: Client, chat_id: str, title: str, messages: list[dict]):
+    sb.table("chats").update(
+        {
+            "title": title[:80],
+            "messages": messages,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    ).eq("id", chat_id).execute()
+
+
+def stream_gemini_reply(client: genai.Client, messages: list[dict]):
+    contents = [
+        {"role": m["role"], "parts": [{"text": m["content"]}]}
+        for m in messages
+        if m.get("content")
+    ]
+    last_err = None
+    for attempt in range(3):
+        try:
+            stream = client.models.generate_content_stream(
+                model=MODEL_NAME,
+                contents=contents,
+            )
+            for chunk in stream:
+                if chunk.text:
+                    yield chunk.text
+            return
+        except errors.APIError as e:
+            last_err = e
+            if getattr(e, "code", None) == 503 and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    if last_err:
+        raise last_err
+
+
+def render_auth_screen(sb: Client):
+    st.title("AI Study Workspace")
+    st.caption("Sign in or create an account to save your chats, notes, library, and study schedule.")
+
+    tab_login, tab_signup = st.tabs(["Sign In", "Sign Up"])
+
+    with tab_login:
+        with st.form("login_form"):
+            email = st.text_input("Email", key="login_email")
+            password = st.text_input("Password", type="password", key="login_password")
+            submitted = st.form_submit_button("Sign In")
+        if submitted:
+            try:
+                auth_res = sb.auth.sign_in_with_password({"email": email, "password": password})
+                if auth_res.user and auth_res.session:
+                    st.session_state["user"] = auth_res.user
+                    st.session_state["access_token"] = auth_res.session.access_token
+                    st.rerun()
+                else:
+                    st.error("Sign in failed. Please check your credentials.")
+            except Exception as e:
+                st.error(f"Sign in error: {e}")
+
+    with tab_signup:
+        with st.form("signup_form"):
+            email = st.text_input("Email", key="signup_email")
+            password = st.text_input("Password (min 6 chars)", type="password", key="signup_password")
+            submitted = st.form_submit_button("Create Account")
+        if submitted:
+            try:
+                auth_res = sb.auth.sign_up({"email": email, "password": password})
+                if auth_res.user and auth_res.session:
+                    st.session_state["user"] = auth_res.user
+                    st.session_state["access_token"] = auth_res.session.access_token
+                    st.success("Account created! Signing you in...")
+                    st.rerun()
+                elif auth_res.user:
+                    st.info("Check your email to confirm your account, then sign in.")
+                else:
+                    st.error("Could not create account.")
+            except Exception as e:
+                st.error(f"Sign up error: {e}")
+
+
+sb = get_supabase()
+gemini = get_gemini()
+
+if "access_token" in st.session_state and st.session_state["access_token"]:
+    try:
+        sb.postgrest.auth(st.session_state["access_token"])
+    except Exception:
+        pass
+
+if "user" not in st.session_state or st.session_state["user"] is None:
+    render_auth_screen(sb)
     st.stop()
 
-topic_or_notes = st.text_area(
-    "Topic or Notes",
-    height=150,
-    placeholder="Paste a topic (e.g., How batteries work) or study notes here...",
-    key="topic_input",
-)
-goal = st.selectbox("Goal", ["Explain", "Quiz", "Flashcards"])
-model_name = st.selectbox(
-    "Model",
-    ["gemini-3.8-flash"],
-)
+user = st.session_state["user"]
+profile = get_or_create_profile(sb, user)
+plan = profile.get("plan", "free")
+limit = DAILY_LIMITS.get(plan, 20)
+usage_today = int(profile.get("usage_today", 0))
 
-col1, col2 = st.columns(2)
-with col1:
-    generate_clicked = st.button("Generate")
-with col2:
-    if st.button("Clear"):
-        st.session_state["topic_input"] = ""
+user_chats = list_chats(sb, user.id)
+if not user_chats:
+    user_chats = [create_chat(sb, user.id)]
+
+if "active_chat_id" not in st.session_state or st.session_state["active_chat_id"] not in {
+    c["id"] for c in user_chats
+}:
+    st.session_state["active_chat_id"] = user_chats[0]["id"]
+
+active_chat = next(c for c in user_chats if c["id"] == st.session_state["active_chat_id"])
+messages: list[dict] = list(active_chat.get("messages") or [])
+
+with st.sidebar:
+    st.write(f"**Signed in:** {user.email}")
+    st.write(f"**Plan:** `{plan}` | **Used today:** {usage_today}/{limit}")
+    if st.button("Sign Out", use_container_width=True):
+        sb.auth.sign_out()
+        st.session_state.clear()
         st.rerun()
 
-if generate_clicked:
-    if not topic_or_notes.strip():
-        st.warning("Please enter a topic or some study notes.")
-    else:
-        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"].strip())
-        prompt = (
-            f"{SYSTEM_PROMPT}\n\n"
-            f"Topic or Notes: {topic_or_notes.strip()}\n"
-            f"Goal: {goal}"
-        )
+    st.divider()
+    if st.button("+ New Chat", use_container_width=True):
+        new_c = create_chat(sb, user.id)
+        st.session_state["active_chat_id"] = new_c["id"]
+        st.rerun()
 
-        with st.spinner("Creating your study material..."):
-            placeholder = st.empty()
-            full_text = ""
-            max_retries = 3
-            succeeded = False
+    st.subheader("Saved Chats")
+    for c in user_chats:
+        label = c.get("title") or "New Study Chat"
+        if st.button(label, key=f"chat_{c['id']}", use_container_width=True):
+            st.session_state["active_chat_id"] = c["id"]
+            st.rerun()
 
-            for attempt in range(max_retries):
-                try:
-                    full_text = ""
-                    for chunk in client.models.generate_content_stream(
-                        model=model_name,
-                        contents=prompt,
-                    ):
-                        if chunk.text:
-                            full_text += chunk.text
-                            placeholder.markdown(full_text)
-                    succeeded = True
-                    break
-                except errors.ServerError:
-                    if attempt < max_retries - 1:
-                        time.sleep(2 * (attempt + 1))
+st.title(active_chat.get("title") or "Study Chat")
 
-            if not succeeded:
-                st.warning(
-                    "The model is busy right now (503). Please try clicking Generate again in a moment."
-                )
+col_clear, _ = st.columns([1, 6])
+with col_clear:
+    if st.button("Clear"):
+        messages = []
+        save_chat(sb, active_chat["id"], active_chat.get("title") or "New Study Chat", messages)
+        st.rerun()
+
+for msg in messages:
+    role = "assistant" if msg.get("role") == "model" else "user"
+    with st.chat_message(role):
+        st.markdown(msg.get("content", ""))
+
+prompt = st.chat_input("Ask a study question, request flashcards, or break down a topic...")
+
+if prompt:
+    if usage_today >= limit:
+        st.warning(f"Daily limit reached ({usage_today}/{limit} on `{plan}` plan). Upgrade to continue today.")
+        st.stop()
+
+    messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    title = active_chat.get("title")
+    if not title or title == "New Study Chat":
+        title = prompt.strip()[:50]
+
+    with st.chat_message("assistant"):
+        try:
+            reply_text = st.write_stream(stream_gemini_reply(gemini, messages))
+        except errors.APIError as e:
+            reply_text = f"Gemini API error ({getattr(e, 'code', 'error')}): {e}"
+            st.error(reply_text)
+        except Exception as e:
+            reply_text = f"Unexpected error: {e}"
+            st.error(reply_text)
+
+    if reply_text and not str(reply_text).startswith(("Gemini API error", "Unexpected error")):
+        messages.append({"role": "model", "content": str(reply_text)})
+        save_chat(sb, active_chat["id"], title, messages)
+        increment_usage(sb, user.id, usage_today)
+        st.rerun()
