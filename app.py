@@ -30,7 +30,10 @@ st.set_page_config(page_title="Study & Learning Helper", page_icon="📚")
 st.title("📚 Study & Learning Helper")
 st.write("Paste a topic or study notes, pick a goal, and generate study material.")
 
-api_key = st.text_input("Gemini API Key", type="password")
+if "GEMINI_API_KEY" not in st.secrets or not st.secrets["GEMINI_API_KEY"].strip():
+    st.error("App configuration error: Gemini API key is missing in Streamlit Secrets.")
+    st.stop()
+
 topic_or_notes = st.text_area(
     "Topic or Notes",
     height=150,
@@ -52,12 +55,10 @@ with col2:
         st.rerun()
 
 if generate_clicked:
-    if not api_key.strip():
-        st.warning("Please enter your Gemini API key first.")
-    elif not topic_or_notes.strip():
+    if not topic_or_notes.strip():
         st.warning("Please enter a topic or some study notes.")
     else:
-        client = genai.Client(api_key=api_key.strip())
+        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"].strip())
         prompt = (
             f"{SYSTEM_PROMPT}\n\n"
             f"Topic or Notes: {topic_or_notes.strip()}\n"
