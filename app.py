@@ -35,6 +35,7 @@ topic_or_notes = st.text_area(
     "Topic or Notes",
     height=150,
     placeholder="Paste a topic (e.g., How batteries work) or study notes here...",
+    key="topic_input",
 )
 goal = st.selectbox("Goal", ["Explain", "Quiz", "Flashcards"])
 model_name = st.selectbox(
@@ -42,7 +43,15 @@ model_name = st.selectbox(
     ["gemini-3.8-flash"],
 )
 
-if st.button("Generate"):
+col1, col2 = st.columns(2)
+with col1:
+    generate_clicked = st.button("Generate")
+with col2:
+    if st.button("Clear"):
+        st.session_state["topic_input"] = ""
+        st.rerun()
+
+if generate_clicked:
     if not api_key.strip():
         st.warning("Please enter your Gemini API key first.")
     elif not topic_or_notes.strip():
