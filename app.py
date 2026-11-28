@@ -36,6 +36,10 @@ topic_or_notes = st.text_area(
     placeholder="Paste a topic (e.g., How batteries work) or study notes here...",
 )
 goal = st.selectbox("Goal", ["Explain", "Quiz", "Flashcards"])
+model_name = st.selectbox(
+    "Model",
+    ["gemini-3.8-flash", "gemini-2.5-flash"],
+)
 
 if st.button("Generate"):
     if not api_key.strip():
@@ -55,7 +59,7 @@ if st.button("Generate"):
             full_text = ""
             try:
                 for chunk in client.models.generate_content_stream(
-                    model="gemini-3.8-flash",
+                    model=model_name,
                     contents=prompt,
                 ):
                     if chunk.text:
