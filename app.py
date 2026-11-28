@@ -38,7 +38,7 @@ topic_or_notes = st.text_area(
 goal = st.selectbox("Goal", ["Explain", "Quiz", "Flashcards"])
 model_name = st.selectbox(
     "Model",
-    ["gemini-3.8-flash", "gemini-2.5-flash"],
+    ["gemini-3.8-flash"],
 )
 
 if st.button("Generate"):
