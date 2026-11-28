@@ -1,4 +1,3 @@
-import time
 import streamlit as st
 from google import genai
 from google.genai import errors
@@ -22,42 +21,9 @@ Follow the rules for the requested Goal:
 
 General Rules:
 - Keep language clear, supportive, and beginner-friendly.
+- Keep each point or flashcard concise and to the point.
 - If "Topic or Notes" is missing or unclear, ask 1 brief clarifying question before generating the main output.
 """
-
-
-def generate_study_material(
-    api_key: str,
-    topic_or_notes: str,
-    goal: str = "Explain",
-    model: str = "gemini-3.8-flash",
-    max_retries: int = 2,
-) -> str:
-    if not api_key or not api_key.strip():
-        raise ValueError("Please provide a valid Gemini API key.")
-    if not topic_or_notes or not topic_or_notes.strip():
-        raise ValueError("Please provide a topic or study notes.")
-
-    client = genai.Client(api_key=api_key.strip())
-    prompt = (
-        f"{SYSTEM_PROMPT}\n\n"
-        f"Topic or Notes: {topic_or_notes.strip()}\n"
-        f"Goal: {goal}"
-    )
-
-    for attempt in range(max_retries):
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-            )
-            return response.text
-        except errors.ServerError:
-            if attempt < max_retries - 1:
-                time.sleep(2)
-            else:
-                return "The model is busy right now (503). Please try clicking Generate again in a moment."
-
 
 st.set_page_config(page_title="Study & Learning Helper", page_icon="📚")
 st.title("📚 Study & Learning Helper")
@@ -77,10 +43,25 @@ if st.button("Generate"):
     elif not topic_or_notes.strip():
         st.warning("Please enter a topic or some study notes.")
     else:
+        client = genai.Client(api_key=api_key.strip())
+        prompt = (
+            f"{SYSTEM_PROMPT}\n\n"
+            f"Topic or Notes: {topic_or_notes.strip()}\n"
+            f"Goal: {goal}"
+        )
+
         with st.spinner("Creating your study material..."):
-            output = generate_study_material(
-                api_key=api_key,
-                topic_or_notes=topic_or_notes,
-                goal=goal,
-            )
-        st.markdown(output)
+            placeholder = st.empty()
+            full_text = ""
+            try:
+                for chunk in client.models.generate_content_stream(
+                    model="gemini-3.8-flash",
+                    contents=prompt,
+                ):
+                    if chunk.text:
+                        full_text += chunk.text
+                        placeholder.markdown(full_text)
+            except errors.ServerError:
+                st.warning(
+                    "The model is busy right now (503). Please try clicking Generate again in a moment."
+                )
