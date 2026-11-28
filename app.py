@@ -1,3 +1,4 @@
+import time
 import streamlit as st
 from google import genai
 from google.genai import errors
@@ -57,15 +58,26 @@ if st.button("Generate"):
         with st.spinner("Creating your study material..."):
             placeholder = st.empty()
             full_text = ""
-            try:
-                for chunk in client.models.generate_content_stream(
-                    model=model_name,
-                    contents=prompt,
-                ):
-                    if chunk.text:
-                        full_text += chunk.text
-                        placeholder.markdown(full_text)
-            except errors.ServerError:
+            max_retries = 3
+            succeeded = False
+
+            for attempt in range(max_retries):
+                try:
+                    full_text = ""
+                    for chunk in client.models.generate_content_stream(
+                        model=model_name,
+                        contents=prompt,
+                    ):
+                        if chunk.text:
+                            full_text += chunk.text
+                            placeholder.markdown(full_text)
+                    succeeded = True
+                    break
+                except errors.ServerError:
+                    if attempt < max_retries - 1:
+                        time.sleep(2 * (attempt + 1))
+
+            if not succeeded:
                 st.warning(
                     "The model is busy right now (503). Please try clicking Generate again in a moment."
                 )
