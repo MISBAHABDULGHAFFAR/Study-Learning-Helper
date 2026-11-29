@@ -5,7 +5,12 @@ from google.genai import errors, types
 import streamlit as st
 from supabase import Client, create_client
 
-st.set_page_config(page_title="AI Study Workspace", layout="wide")
+st.set_page_config(
+    page_title="Gemini Study Workspace",
+    page_icon="✨",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 MODEL_NAME = "gemini-3.8-flash"
 IMAGE_MODEL_NAME = "imagen-3.0-generate-002"
@@ -20,6 +25,145 @@ SYSTEM_PROMPT = (
     "within a few short paragraphs or bullet points unless the user asks for "
     "a deep dive or full practice set."
 )
+
+CUSTOM_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* Main background & subtle spacing */
+.stApp {
+    background: linear-gradient(180deg, #f8faff 0%, #ffffff 42%);
+}
+
+/* Sidebar styling */
+[data-testid="stSidebar"] {
+    background-color: #f0f4f9;
+    border-right: 1px solid #e2e8f0;
+}
+
+[data-testid="stSidebar"] .block-container {
+    padding-top: 1.25rem;
+    padding-bottom: 1.5rem;
+}
+
+/* Sidebar buttons: sleek flat list items */
+[data-testid="stSidebar"] .stButton > button {
+    background-color: transparent;
+    border: none;
+    border-radius: 999px;
+    padding: 0.45rem 0.85rem;
+    color: #1f2937;
+    font-weight: 500;
+    font-size: 0.9rem;
+    text-align: left;
+    justify-content: flex-start;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+[data-testid="stSidebar"] .stButton > button:hover {
+    background-color: #e3eaf5;
+    color: #0b57d0;
+}
+
+/* Primary New Chat button */
+.new-chat-wrap .stButton > button {
+    background-color: #d3e3fd !important;
+    color: #041e49 !important;
+    font-weight: 600 !important;
+    border-radius: 16px !important;
+    padding: 0.55rem 1rem !important;
+}
+
+.new-chat-wrap .stButton > button:hover {
+    background-color: #c2d7fc !important;
+}
+
+/* User & account pill card */
+.account-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.85rem;
+}
+
+.account-email {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.account-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.35rem;
+    font-size: 0.76rem;
+    color: #475569;
+}
+
+.plan-badge {
+    background: #e8f0fe;
+    color: #1967d2;
+    font-weight: 600;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    font-size: 0.68rem;
+}
+
+/* Top workspace header */
+.workspace-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.35rem 0 0.85rem 0;
+    border-bottom: 1px solid #eef2f6;
+    margin-bottom: 1.1rem;
+}
+
+.brand-title {
+    font-size: 1.35rem;
+    font-weight: 700;
+    background: linear-gradient(90deg, #1a73e8 0%, #7c3aed 65%, #db2777 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin: 0;
+}
+
+.section-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    margin: 0.75rem 0 0.35rem 0.45rem;
+}
+
+/* Chat message bubble polish */
+[data-testid="stChatMessage"] {
+    border-radius: 18px;
+    padding: 0.65rem 0.9rem;
+    margin-bottom: 0.5rem;
+}
+
+.starter-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 0.8rem 0.95rem;
+    margin-bottom: 0.5rem;
+}
+</style>
+"""
 
 
 @st.cache_resource
@@ -237,9 +381,9 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
                     yield chunk.text
             total_time = time.perf_counter() - start
             st.session_state["last_timing"] = (
-                f"First chunk: {first_chunk_time:.2f}s | Total: {total_time:.2f}s"
+                f"First chunk: {first_chunk_time:.2f}s · Total: {total_time:.2f}s"
                 if first_chunk_time is not None
-                else f"No text chunks | Total: {total_time:.2f}s"
+                else f"No text chunks · Total: {total_time:.2f}s"
             )
             return
         except errors.APIError as e:
@@ -253,48 +397,52 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
 
 
 def render_auth_screen(sb: Client):
-    st.title("AI Study Workspace")
-    st.caption("Sign in or create an account to save your chats, notebooks, library, and study schedule.")
+    _, center, _ = st.columns([1, 1.35, 1])
+    with center:
+        st.markdown('<p class="brand-title" style="font-size:2rem;">✨ Gemini Study Workspace</p>', unsafe_allow_html=True)
+        st.caption("Sign in to access your persistent chats, study notebooks, saved library, and schedule.")
 
-    tab_login, tab_signup = st.tabs(["Sign In", "Sign Up"])
+        tab_login, tab_signup = st.tabs(["Sign In", "Sign Up"])
 
-    with tab_login:
-        with st.form("login_form"):
-            email = st.text_input("Email", key="login_email")
-            password = st.text_input("Password", type="password", key="login_password")
-            submitted = st.form_submit_button("Sign In")
-        if submitted:
-            try:
-                auth_res = sb.auth.sign_in_with_password({"email": email, "password": password})
-                if auth_res.user and auth_res.session:
-                    st.session_state["user"] = auth_res.user
-                    st.session_state["access_token"] = auth_res.session.access_token
-                    st.rerun()
-                else:
-                    st.error("Sign in failed. Please check your credentials.")
-            except Exception as e:
-                st.error(f"Sign in error: {e}")
+        with tab_login:
+            with st.form("login_form"):
+                email = st.text_input("Email", key="login_email")
+                password = st.text_input("Password", type="password", key="login_password")
+                submitted = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+            if submitted:
+                try:
+                    auth_res = sb.auth.sign_in_with_password({"email": email, "password": password})
+                    if auth_res.user and auth_res.session:
+                        st.session_state["user"] = auth_res.user
+                        st.session_state["access_token"] = auth_res.session.access_token
+                        st.rerun()
+                    else:
+                        st.error("Sign in failed. Please check your credentials.")
+                except Exception as e:
+                    st.error(f"Sign in error: {e}")
 
-    with tab_signup:
-        with st.form("signup_form"):
-            email = st.text_input("Email", key="signup_email")
-            password = st.text_input("Password (min 6 chars)", type="password", key="signup_password")
-            submitted = st.form_submit_button("Create Account")
-        if submitted:
-            try:
-                auth_res = sb.auth.sign_up({"email": email, "password": password})
-                if auth_res.user and auth_res.session:
-                    st.session_state["user"] = auth_res.user
-                    st.session_state["access_token"] = auth_res.session.access_token
-                    st.success("Account created! Signing you in...")
-                    st.rerun()
-                elif auth_res.user:
-                    st.info("Check your email to confirm your account, then sign in.")
-                else:
-                    st.error("Could not create account.")
-            except Exception as e:
-                st.error(f"Sign up error: {e}")
+        with tab_signup:
+            with st.form("signup_form"):
+                email = st.text_input("Email", key="signup_email")
+                password = st.text_input("Password (min 6 chars)", type="password", key="signup_password")
+                submitted = st.form_submit_button("Create Account", type="primary", use_container_width=True)
+            if submitted:
+                try:
+                    auth_res = sb.auth.sign_up({"email": email, "password": password})
+                    if auth_res.user and auth_res.session:
+                        st.session_state["user"] = auth_res.user
+                        st.session_state["access_token"] = auth_res.session.access_token
+                        st.success("Account created! Signing you in...")
+                        st.rerun()
+                    elif auth_res.user:
+                        st.info("Check your email to confirm your account, then sign in.")
+                    else:
+                        st.error("Could not create account.")
+                except Exception as e:
+                    st.error(f"Sign up error: {e}")
 
+
+st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 sb = get_supabase()
 gemini = get_gemini()
@@ -338,16 +486,33 @@ user_notebooks = list_notebooks(sb, user.id)
 if "active_notebook_id" not in st.session_state and user_notebooks:
     st.session_state["active_notebook_id"] = user_notebooks[0]["id"]
 
-# --- Gemini-Inspired Sidebar ---
+# --- Left Sidebar (Gemini-Inspired Structure) ---
 with st.sidebar:
-    st.markdown("### Study Workspace")
-    st.caption(f"{user.email} · `{plan}` ({usage_today}/{limit} today)")
+    st.markdown(
+        f"""
+        <div class="account-card">
+            <div class="account-email">{user.email}</div>
+            <div class="account-meta">
+                <span class="plan-badge">{plan}</span>
+                <span>{usage_today}/{limit} today</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
+    st.markdown('<div class="new-chat-wrap">', unsafe_allow_html=True)
     if st.button("New chat", icon="✏️", use_container_width=True):
-        new_c = create_chat(sb, user.id)
-        st.session_state["active_chat_id"] = new_c["id"]
+        # Reuse an empty active chat instead of stacking blank chats
+        current_c = next((c for c in user_chats if c["id"] == st.session_state["active_chat_id"]), None)
+        if current_c and not (current_c.get("messages") or []):
+            st.session_state["active_chat_id"] = current_c["id"]
+        else:
+            new_c = create_chat(sb, user.id)
+            st.session_state["active_chat_id"] = new_c["id"]
         st.session_state["nav_section"] = "Chat"
         st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
     for sec_label, sec_key, sec_icon in [
         ("Library", "Library", "📚"),
@@ -355,247 +520,28 @@ with st.sidebar:
         ("Scheduled", "Scheduled", "⏰"),
         ("Students", "Students", "🎓"),
     ]:
-        if st.button(sec_label, icon=sec_icon, use_container_width=True):
+        active_marker = "• " if st.session_state["nav_section"] == sec_key else ""
+        if st.button(f"{active_marker}{sec_label}", icon=sec_icon, use_container_width=True):
             st.session_state["nav_section"] = sec_key
             st.rerun()
 
-    st.divider()
-
-    # Notebooks section
-    nb_choice = st.selectbox(
-        "Workspace",
-        ["Notebooks", "Chats"],
-        index=0 if st.session_state.get("nav_section") == "Notebooks" else 1,
-        label_visibility="collapsed",
-    )
-    if nb_choice == "Notebooks" and st.session_state["nav_section"] != "Notebooks":
-        st.session_state["nav_section"] = "Notebooks"
-        st.rerun()
-
+    st.markdown('<div class="section-label">Notebooks</div>', unsafe_allow_html=True)
     if st.button("New notebook", icon="➕", use_container_width=True):
         created_nb = create_notebook(sb, user.id, "New Study Notebook")
         st.session_state["active_notebook_id"] = created_nb["id"]
         st.session_state["nav_section"] = "Notebooks"
         st.rerun()
 
-    if user_notebooks:
-        for nb in user_notebooks:
-            nb_title = nb.get("title") or "Untitled Notebook"
-            if st.button(nb_title, key=f"nb_btn_{nb['id']}", use_container_width=True):
-                st.session_state["active_notebook_id"] = nb["id"]
-                st.session_state["nav_section"] = "Notebooks"
-                st.rerun()
-
-    st.divider()
-    st.subheader("Recent Chats")
-    for c in user_chats:
-        chat_title = c.get("title") or "New Study Chat"
-        is_current = (c["id"] == st.session_state["active_chat_id"]) and (
-            st.session_state["nav_section"] == "Chat"
+    for nb in user_notebooks[:5]:
+        nb_title = nb.get("title") or "Untitled Notebook"
+        is_nb_active = st.session_state["nav_section"] == "Notebooks" and (
+            st.session_state.get("active_notebook_id") == nb["id"]
         )
-        prefix = "▸ " if is_current else ""
-        if st.button(f"{prefix}{chat_title}", key=f"chat_btn_{c['id']}", use_container_width=True):
-            st.session_state["active_chat_id"] = c["id"]
-            st.session_state["nav_section"] = "Chat"
+        prefix = "▸ " if is_nb_active else "📓 "
+        if st.button(f"{prefix}{nb_title}", key=f"nb_side_{nb['id']}", use_container_width=True):
+            st.session_state["active_notebook_id"] = nb["id"]
+            st.session_state["nav_section"] = "Notebooks"
             st.rerun()
 
-    st.divider()
-    if st.session_state.get("last_timing"):
-        st.caption(st.session_state["last_timing"])
-    if st.button("Sign Out", use_container_width=True):
-        sb.auth.sign_out()
-        st.session_state.clear()
-        st.rerun()
-
-section = st.session_state["nav_section"]
-
-# --- Section 1: Chat ---
-if section == "Chat":
-    active_chat = next(c for c in user_chats if c["id"] == st.session_state["active_chat_id"])
-    messages: list[dict] = list(active_chat.get("messages") or [])
-    current_title = active_chat.get("title") or "New Study Chat"
-
-    st.title(current_title)
-
-    col_rename, col_clear, col_del = st.columns([4, 1, 1])
-    with col_rename:
-        with st.popover("Rename Chat"):
-            new_title_val = st.text_input("Chat name", value=current_title, key="rename_chat_input")
-            if st.button("Save Name", key="save_rename_btn"):
-                save_chat(sb, active_chat["id"], new_title_val.strip() or "New Study Chat", messages)
-                st.rerun()
-    with col_clear:
-        if st.button("Clear", use_container_width=True):
-            messages = []
-            save_chat(sb, active_chat["id"], current_title, messages)
-            st.rerun()
-    with col_del:
-        if st.button("Delete", use_container_width=True):
-            delete_chat(sb, active_chat["id"])
-            st.session_state.pop("active_chat_id", None)
-            st.rerun()
-
-    for idx, msg in enumerate(messages):
-        role = "assistant" if msg.get("role") == "model" else "user"
-        with st.chat_message(role):
-            st.markdown(msg.get("content", ""))
-            if role == "assistant" and msg.get("content"):
-                if st.button("Save to Library", key=f"save_lib_{active_chat['id']}_{idx}"):
-                    add_library_item(
-                        sb,
-                        user.id,
-                        topic=current_title,
-                        goal="Chat Note",
-                        content=msg["content"],
-                    )
-                    st.toast("Saved to Library!")
-
-    prompt = st.chat_input("Ask a study question, request flashcards, or break down a topic...")
-
-    if prompt:
-        if usage_today >= limit:
-            st.warning(f"Daily limit reached ({usage_today}/{limit} on `{plan}` plan). Upgrade to continue today.")
-            st.stop()
-
-        messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        title = current_title
-        if not title or title == "New Study Chat":
-            title = make_chat_title(prompt)
-
-        with st.chat_message("assistant"):
-            try:
-                reply_text = st.write_stream(stream_gemini_reply(gemini, messages))
-            except errors.APIError as e:
-                reply_text = f"Gemini API error ({getattr(e, 'code', 'error')}): {e}"
-                st.error(reply_text)
-            except Exception as e:
-                reply_text = f"Unexpected error: {e}"
-                st.error(reply_text)
-
-        if reply_text and not str(reply_text).startswith(("Gemini API error", "Unexpected error")):
-            messages.append({"role": "model", "content": str(reply_text)})
-            save_chat(sb, active_chat["id"], title, messages)
-            increment_usage(sb, user.id, usage_today)
-            st.rerun()
-
-# --- Section 2: Notebooks ---
-elif section == "Notebooks":
-    st.title("Notebooks")
-    user_notebooks = list_notebooks(sb, user.id)
-    if not user_notebooks:
-        user_notebooks = [create_notebook(sb, user.id, "Study Notes")]
-        st.session_state["active_notebook_id"] = user_notebooks[0]["id"]
-
-    active_nb = next(
-        (n for n in user_notebooks if n["id"] == st.session_state.get("active_notebook_id")),
-        user_notebooks[0],
-    )
-    nb_title_input = st.text_input("Notebook Title", value=active_nb.get("title", ""), key="nb_title_field")
-    nb_notes_input = st.text_area(
-        "Study Notes",
-        value=active_nb.get("notes_text", ""),
-        height=360,
-        key="nb_notes_field",
-    )
-    if st.button("Save Notebook", type="primary"):
-        save_notebook(sb, active_nb["id"], nb_title_input.strip() or "Untitled Notebook", nb_notes_input)
-        st.success("Notebook saved!")
-        st.rerun()
-
-# --- Section 3: Library ---
-elif section == "Library":
-    st.title("Study Library")
-    with st.form("add_library_form"):
-        topic = st.text_input("Topic")
-        goal = st.selectbox("Goal", ["Summary", "Flashcards", "Practice Questions", "Formula Sheet"])
-        content = st.text_area("Study Content", height=160)
-        submitted = st.form_submit_button("Add to Library")
-    if submitted and topic.strip() and content.strip():
-        add_library_item(sb, user.id, topic.strip(), goal, content.strip())
-        st.success("Added to Library!")
-        st.rerun()
-
-    items = list_library_items(sb, user.id)
-    if not items:
-        st.info("No saved study items yet. Save any assistant reply from Chat or add one above.")
-    for item in items:
-        with st.expander(f"{item['topic']} · {item['goal']}"):
-            st.markdown(item["content"])
-
-# --- Section 4: Images ---
-elif section == "Images":
-    st.title("Study Diagrams & Images")
-    st.caption("Generate visual diagrams or concept illustrations for your study topics.")
-    img_prompt = st.text_input("Describe the diagram or study visual you want")
-    if st.button("Generate Image", type="primary") and img_prompt.strip():
-        if usage_today >= limit:
-            st.warning(f"Daily limit reached ({usage_today}/{limit} on `{plan}` plan).")
-            st.stop()
-        try:
-            result = gemini.models.generate_images(
-                model=IMAGE_MODEL_NAME,
-                prompt=f"Clean educational study diagram, clear labels, high clarity: {img_prompt.strip()}",
-                config=types.GenerateImagesConfig(number_of_images=1, output_mime_type="image/png"),
-            )
-            if result.generated_images:
-                img_bytes = result.generated_images[0].image.image_bytes
-                st.image(img_bytes, caption=img_prompt.strip(), use_container_width=True)
-                increment_usage(sb, user.id, usage_today)
-            else:
-                st.warning("No image returned.")
-        except Exception as e:
-            st.error(f"Could not generate image: {e}")
-
-# --- Section 5: Scheduled ---
-elif section == "Scheduled":
-    st.title("Scheduled Study Sessions")
-    with st.form("schedule_form"):
-        sched_topic = st.text_input("Study Topic")
-        sched_goal = st.selectbox("Session Goal", ["Explain", "Quiz / Practice", "Review Notes", "Flashcards"])
-        col_d, col_t = st.columns(2)
-        with col_d:
-            sched_date = st.date_input("Date", value=date.today())
-        with col_t:
-            sched_time = st.time_input("Time", value=dt_time(18, 0))
-        sched_submit = st.form_submit_button("Schedule Session")
-
-    if sched_submit and sched_topic.strip():
-        dt_combined = datetime.combine(sched_date, sched_time).replace(tzinfo=timezone.utc).isoformat()
-        add_scheduled_item(sb, user.id, sched_topic.strip(), sched_goal, dt_combined)
-        st.success("Study session scheduled!")
-        st.rerun()
-
-    sched_list = list_scheduled_items(sb, user.id)
-    for row in sched_list:
-        c1, c2 = st.columns([5, 1])
-        with c1:
-            status_badge = "✅" if row.get("status") == "done" else "⏳"
-            st.write(f"{status_badge} **{row['topic']}** ({row['goal']}) — `{row['scheduled_for'][:16]}`")
-        with c2:
-            btn_label = "Undo" if row.get("status") == "done" else "Done"
-            if st.button(btn_label, key=f"sched_{row['id']}"):
-                toggle_scheduled_status(sb, row["id"], row.get("status", "pending"))
-                st.rerun()
-
-# --- Section 6: Students ---
-elif section == "Students":
-    st.title("Student Study Mode & Plans")
-    st.write(f"**Account:** {user.email}")
-    st.write(f"**Current Plan:** `{plan}` · **Daily Usage:** `{usage_today}/{limit}`")
-
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.subheader("Free")
-        st.write("20 daily study requests")
-        st.write("Saved chats & notebooks")
-    with col2:
-        st.subheader("Student")
-        st.write("100 daily study requests")
-        st.write("Priority study & quiz tools")
-    with col3:
-        st.subheader("Pro")
-        st.write("500 daily study requests")
-        st.write("Full workspace & diagrams")
+    st.markdown('<div class="section-label">Recent Chats</div>', unsafe_allow_html=True)
+    named_chats = [c for c in user_chats if (c.get("messages") or []) or c["id"] == st.session_state["active_chat_id"]]
