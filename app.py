@@ -114,6 +114,8 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
     last_err = None
     for attempt in range(2):
         try:
+            start = time.perf_counter()
+            first_chunk_time = None
             stream = client.models.generate_content_stream(
                 model=MODEL_NAME,
                 contents=contents,
@@ -121,7 +123,15 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
             )
             for chunk in stream:
                 if chunk.text:
+                    if first_chunk_time is None:
+                        first_chunk_time = time.perf_counter() - start
                     yield chunk.text
+            total_time = time.perf_counter() - start
+            st.session_state["last_timing"] = (
+                f"First chunk: {first_chunk_time:.2f}s | Total: {total_time:.2f}s"
+                if first_chunk_time is not None
+                else f"No text chunks | Total: {total_time:.2f}s"
+            )
             return
         except errors.APIError as e:
             last_err = e
@@ -218,6 +228,8 @@ messages: list[dict] = list(active_chat.get("messages") or [])
 with st.sidebar:
     st.write(f"**Signed in:** {user.email}")
     st.write(f"**Plan:** `{plan}` | **Used today:** {usage_today}/{limit}")
+    if st.session_state.get("last_timing"):
+        st.caption(st.session_state["last_timing"])
     if st.button("Sign Out", use_container_width=True):
         sb.auth.sign_out()
         st.session_state.clear()
@@ -249,6 +261,9 @@ for msg in messages:
     role = "assistant" if msg.get("role") == "model" else "user"
     with st.chat_message(role):
         st.markdown(msg.get("content", ""))
+
+if st.session_state.get("last_timing"):
+    st.caption(st.session_state["last_timing"])
 
 prompt = st.chat_input("Ask a study question, request flashcards, or break down a topic...")
 
