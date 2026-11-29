@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 import time
 from google import genai
-from google.genai import errors
+from google.genai import errors, types
 import streamlit as st
 from supabase import Client, create_client
 
@@ -13,6 +13,12 @@ DAILY_LIMITS = {
     "student": 100,
     "pro": 500,
 }
+
+SYSTEM_PROMPT = (
+    "You are a fast, clear AI study tutor. Give concise, structured answers "
+    "within a few short paragraphs or bullet points unless the user asks for "
+    "a deep dive or full practice set."
+)
 
 
 @st.cache_resource
@@ -95,17 +101,23 @@ def save_chat(sb: Client, chat_id: str, title: str, messages: list[dict]):
 
 
 def stream_gemini_reply(client: genai.Client, messages: list[dict]):
+    recent_messages = messages[-10:]
     contents = [
         {"role": m["role"], "parts": [{"text": m["content"]}]}
-        for m in messages
+        for m in recent_messages
         if m.get("content")
     ]
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        max_output_tokens=700,
+    )
     last_err = None
-    for attempt in range(3):
+    for attempt in range(2):
         try:
             stream = client.models.generate_content_stream(
                 model=MODEL_NAME,
                 contents=contents,
+                config=config,
             )
             for chunk in stream:
                 if chunk.text:
@@ -113,8 +125,8 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
             return
         except errors.APIError as e:
             last_err = e
-            if getattr(e, "code", None) == 503 and attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
+            if getattr(e, "code", None) == 503 and attempt < 1:
+                time.sleep(0.5)
                 continue
             raise
     if last_err:
