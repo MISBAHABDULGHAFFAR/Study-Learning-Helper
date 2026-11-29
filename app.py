@@ -3,11 +3,14 @@ import time
 from google import genai
 from google.genai import errors, types
 import streamlit as st
+import streamlit.components.v1 as components
 from supabase import Client, create_client
 
+APP_NAME = "Noesis"
+
 st.set_page_config(
-    page_title="Gemini Study Workspace",
-    page_icon="✨",
+    page_title=APP_NAME,
+    page_icon="✦",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -20,13 +23,32 @@ DAILY_LIMITS = {
     "pro": 500,
 }
 
-SYSTEM_PROMPT = (
-    "You are a fast, clear AI study tutor. Give concise, structured answers "
+CHAT_MODES = {
+    "Auto": {
+        "subtitle": "Adapts to your needs",
+        "prompt": "Adapt automatically between quick answers, structured explanations, and code based on the user's question.",
+    },
+    "Everyday help (4 Hydrogen)": {
+        "subtitle": "Everyday help · 4 Hydrogen",
+        "prompt": "Provide fast, friendly, practical everyday study help with clear bullet points and simple examples.",
+    },
+    "Deeper analysis (4 Neon)": {
+        "subtitle": "Deeper analysis · 4 Neon",
+        "prompt": "Provide thorough analytical breakdowns, comparisons, underlying principles, and edge cases.",
+    },
+    "Code & complex work (4 Carbon)": {
+        "subtitle": "Code & complex work · 4 Carbon",
+        "prompt": "Focus on clean technical architecture, well-structured code, step-by-step debugging, and rigorous reasoning.",
+    },
+}
+
+BASE_SYSTEM_PROMPT = (
+    f"You are {APP_NAME}, a fast, clear AI study tutor. Give concise, structured answers "
     "within a few short paragraphs or bullet points unless the user asks for "
     "a deep dive or full practice set."
 )
 
-CUSTOM_CSS = """
+NOESIS_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
@@ -34,133 +56,236 @@ html, body, [class*="css"] {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* Main background & subtle spacing */
 .stApp {
-    background: linear-gradient(180deg, #f8faff 0%, #ffffff 42%);
+    background-color: #ffffff;
+    color: #1f1f1f;
 }
 
-/* Sidebar styling */
+[data-testid="stSidebarCollapseButton"] {
+    opacity: 0.35;
+}
+
 [data-testid="stSidebar"] {
-    background-color: #f0f4f9;
-    border-right: 1px solid #e2e8f0;
+    background-color: #f8fafd;
+    border-right: 1px solid #edf1f7;
+    width: 300px !important;
+    min-width: 300px !important;
 }
 
 [data-testid="stSidebar"] .block-container {
-    padding-top: 1.25rem;
-    padding-bottom: 1.5rem;
+    padding-top: 0.9rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    padding-bottom: 1rem;
 }
 
-/* Sidebar buttons: sleek flat list items */
+.noesis-brand-left {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: #1f1f1f;
+    letter-spacing: -0.02em;
+    padding-top: 0.25rem;
+    padding-left: 0.45rem;
+}
+
+.noesis-sparkle {
+    background: linear-gradient(135deg, #4285f4 0%, #9b72cb 50%, #d96570 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
 [data-testid="stSidebar"] .stButton > button {
-    background-color: transparent;
-    border: none;
-    border-radius: 999px;
-    padding: 0.45rem 0.85rem;
-    color: #1f2937;
-    font-weight: 500;
-    font-size: 0.9rem;
-    text-align: left;
-    justify-content: flex-start;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 999px !important;
+    padding: 0.45rem 0.75rem !important;
+    color: #1f1f1f !important;
+    font-weight: 400 !important;
+    font-size: 0.9rem !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+    line-height: 1.35 !important;
+    min-height: 2.28rem !important;
+    transition: background-color 0.14s ease !important;
 }
 
 [data-testid="stSidebar"] .stButton > button:hover {
-    background-color: #e3eaf5;
-    color: #0b57d0;
+    background-color: #e9eef6 !important;
+    color: #1f1f1f !important;
 }
 
-/* Primary New Chat button */
-.new-chat-wrap .stButton > button {
-    background-color: #d3e3fd !important;
-    color: #041e49 !important;
+.top-icon-btn .stButton > button {
+    justify-content: center !important;
+    padding: 0.35rem !important;
+    font-size: 1rem !important;
+}
+
+[data-testid="stSidebar"] .active-nav-row .stButton > button {
+    background-color: #e3e8f0 !important;
     font-weight: 600 !important;
-    border-radius: 16px !important;
-    padding: 0.55rem 1rem !important;
+    color: #0b57d0 !important;
 }
 
-.new-chat-wrap .stButton > button:hover {
-    background-color: #c2d7fc !important;
+[data-testid="stSidebar"] .more-sub-row .stButton > button {
+    padding-left: 1.55rem !important;
+    font-size: 0.86rem !important;
+    color: #3c4043 !important;
+    min-height: 2.02rem !important;
 }
 
-/* User & account pill card */
-.account-card {
+[data-testid="stSidebar"] .more-sub-active .stButton > button {
+    padding-left: 1.55rem !important;
+    font-size: 0.86rem !important;
+    background-color: #e3e8f0 !important;
+    font-weight: 600 !important;
+    color: #0b57d0 !important;
+    min-height: 2.02rem !important;
+}
+
+.rail-muted-label {
+    font-size: 0.83rem;
+    font-weight: 500;
+    color: #747775;
+    padding: 0.8rem 0.75rem 0.3rem 0.75rem;
+}
+
+.rail-all-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: #444746;
+    padding: 0.6rem 0.75rem 0.2rem 0.75rem;
+}
+
+.profile-trigger-wrap {
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid #e7ecf3;
+}
+
+.profile-chip-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.25rem 0.35rem;
+}
+
+.profile-initials-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #9c27b0;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.profile-name-text {
+    font-size: 0.92rem;
+    font-weight: 500;
+    color: #1f1f1f;
+    line-height: 1.2;
+}
+
+.profile-plan-text {
+    font-size: 0.76rem;
+    color: #5f6368;
+    line-height: 1.2;
+}
+
+.main-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.25rem 0 0.85rem 0;
+    border-bottom: 1px solid #f0f2f5;
+    margin-bottom: 1.15rem;
+}
+
+.main-section-pill {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #444746;
+    background: #f0f4f9;
+    padding: 0.28rem 0.72rem;
+    border-radius: 999px;
+}
+
+/* Empty state hero ("What's on your mind today?") */
+.hero-greeting {
+    text-align: center;
+    font-size: 2rem;
+    font-weight: 500;
+    color: #1f1f1f;
+    letter-spacing: -0.02em;
+    margin-top: 2.2rem;
+    margin-bottom: 1.35rem;
+}
+
+.hero-pill-shell {
     background: #ffffff;
     border: 1px solid #e2e8f0;
-    border-radius: 16px;
-    padding: 0.7rem 0.85rem;
+    border-radius: 28px;
+    padding: 0.65rem 0.9rem;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
     margin-bottom: 0.85rem;
 }
 
-.account-email {
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #0f172a;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.hero-action-list .stButton > button {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #5f6368 !important;
+    font-size: 0.94rem !important;
+    font-weight: 400 !important;
+    justify-content: flex-start !important;
+    padding: 0.45rem 0.75rem !important;
+    border-radius: 12px !important;
 }
 
-.account-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 0.35rem;
+.hero-action-list .stButton > button:hover {
+    background-color: #f8fafd !important;
+    color: #1f1f1f !important;
+}
+
+.mode-bar-card {
+    background: #f8fafd;
+    border: 1px solid #e3e8f0;
+    border-radius: 16px;
+    padding: 0.55rem 0.85rem;
+    margin-top: 0.5rem;
+    margin-bottom: 0.35rem;
+}
+
+.mode-option-desc {
     font-size: 0.76rem;
-    color: #475569;
+    color: #5f6368;
+    margin-top: -0.25rem;
+    margin-bottom: 0.4rem;
 }
 
-.plan-badge {
-    background: #e8f0fe;
-    color: #1967d2;
+.settings-group-title {
+    font-size: 0.84rem;
     font-weight: 600;
-    padding: 0.12rem 0.5rem;
-    border-radius: 999px;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    font-size: 0.68rem;
+    color: #5f6368;
+    margin: 1rem 0 0.45rem 0;
 }
 
-/* Top workspace header */
-.workspace-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.35rem 0 0.85rem 0;
-    border-bottom: 1px solid #eef2f6;
-    margin-bottom: 1.1rem;
-}
-
-.brand-title {
-    font-size: 1.35rem;
-    font-weight: 700;
-    background: linear-gradient(90deg, #1a73e8 0%, #7c3aed 65%, #db2777 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    margin: 0;
-}
-
-.section-label {
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #64748b;
-    margin: 0.75rem 0 0.35rem 0.45rem;
-}
-
-/* Chat message bubble polish */
 [data-testid="stChatMessage"] {
-    border-radius: 18px;
-    padding: 0.65rem 0.9rem;
-    margin-bottom: 0.5rem;
-}
-
-.starter-card {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 14px;
-    padding: 0.8rem 0.95rem;
-    margin-bottom: 0.5rem;
+    border-radius: 16px;
+    padding: 0.5rem 0.75rem;
 }
 </style>
 """
@@ -174,6 +299,55 @@ def get_supabase() -> Client:
 @st.cache_resource
 def get_gemini() -> genai.Client:
     return genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+
+
+def collapse_sidebar_js():
+    components.html(
+        """
+        <script>
+        const doc = window.parent.document;
+        const btn = doc.querySelector('[data-testid="stSidebarCollapseButton"] button')
+                 || doc.querySelector('[data-testid="baseButton-headerNoPadding"]');
+        if (btn) { btn.click(); }
+        </script>
+        """,
+        height=0,
+    )
+
+
+def get_initials(email_or_name: str) -> str:
+    clean = (email_or_name or "U").split("@")[0].strip()
+    parts = [p for p in clean.replace(".", " ").replace("_", " ").split() if p]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    return clean[:2].upper() if clean else "U"
+
+
+def build_effective_system_prompt() -> str:
+    mode_key = st.session_state.get("selected_chat_mode", "Auto")
+    mode_cfg = CHAT_MODES.get(mode_key, CHAT_MODES["Auto"])
+    tone = st.session_state.get("custom_tone", "Clear & Concise")
+    gem_preset = st.session_state.get("selected_gem", "Study Tutor")
+    personal_intel = st.session_state.get("personal_intelligence", True)
+    think_mode = st.session_state.get("think_mode_enabled", False)
+    extra = st.session_state.get("custom_instructions", "").strip()
+    active_plugins = st.session_state.get("enabled_plugins", [])
+
+    parts = [
+        BASE_SYSTEM_PROMPT,
+        f"Mode: {mode_key} ({mode_cfg['prompt']})",
+        f"Active Gem mode: {gem_preset}.",
+        f"Tutoring style: {tone}.",
+    ]
+    if think_mode:
+        parts.append("Think Mode is ON: break down the problem step by step before giving the final answer.")
+    if personal_intel:
+        parts.append("Adapt explanations to the student's ongoing study context.")
+    if active_plugins:
+        parts.append("Enabled plugins: " + ", ".join(active_plugins) + ".")
+    if extra:
+        parts.append(f"Custom instructions: {extra}")
+    return " ".join(parts)
 
 
 def make_chat_title(prompt: str) -> str:
@@ -360,9 +534,12 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
         for m in recent_messages
         if m.get("content")
     ]
+    tools = [{"google_search": {}}] if st.session_state.get("web_search_enabled", False) else None
+    max_tokens = 1200 if st.session_state.get("think_mode_enabled", False) else 700
     config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
-        max_output_tokens=700,
+        system_instruction=build_effective_system_prompt(),
+        max_output_tokens=max_tokens,
+        tools=tools,
     )
     last_err = None
     for attempt in range(2):
@@ -397,10 +574,14 @@ def stream_gemini_reply(client: genai.Client, messages: list[dict]):
 
 
 def render_auth_screen(sb: Client):
-    _, center, _ = st.columns([1, 1.35, 1])
+    _, center, _ = st.columns([1, 1.3, 1])
     with center:
-        st.markdown('<p class="brand-title" style="font-size:2rem;">✨ Gemini Study Workspace</p>', unsafe_allow_html=True)
-        st.caption("Sign in to access your persistent chats, study notebooks, saved library, and schedule.")
+        st.markdown(
+            f'<div style="font-size:1.9rem;font-weight:700;margin-bottom:0.25rem;">'
+            f'<span class="noesis-sparkle">✦</span> {APP_NAME}</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption("Sign in to your personal study workspace.")
 
         tab_login, tab_signup = st.tabs(["Sign In", "Sign Up"])
 
@@ -442,7 +623,7 @@ def render_auth_screen(sb: Client):
                     st.error(f"Sign up error: {e}")
 
 
-st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+st.markdown(NOESIS_CSS, unsafe_allow_html=True)
 
 sb = get_supabase()
 gemini = get_gemini()
@@ -472,6 +653,38 @@ usage_today = int(profile.get("usage_today", 0))
 
 if "nav_section" not in st.session_state:
     st.session_state["nav_section"] = "Chat"
+if "settings_tab" not in st.session_state:
+    st.session_state["settings_tab"] = "Usage limits"
+if "selected_chat_mode" not in st.session_state:
+    st.session_state["selected_chat_mode"] = "Auto"
+if "think_mode_enabled" not in st.session_state:
+    st.session_state["think_mode_enabled"] = False
+if "web_search_enabled" not in st.session_state:
+    st.session_state["web_search_enabled"] = False
+if "show_more_rail" not in st.session_state:
+    st.session_state["show_more_rail"] = True
+if "show_chat_search" not in st.session_state:
+    st.session_state["show_chat_search"] = False
+if "only_active_filter" not in st.session_state:
+    st.session_state["only_active_filter"] = False
+if "trigger_collapse" not in st.session_state:
+    st.session_state["trigger_collapse"] = False
+if "personal_intelligence" not in st.session_state:
+    st.session_state["personal_intelligence"] = True
+if "media_watermark" not in st.session_state:
+    st.session_state["media_watermark"] = True
+if "developer_mode" not in st.session_state:
+    st.session_state["developer_mode"] = False
+if "avatar_style" not in st.session_state:
+    st.session_state["avatar_style"] = "Classic Initials"
+if "selected_gem" not in st.session_state:
+    st.session_state["selected_gem"] = "Study Tutor"
+if "theme_choice" not in st.session_state:
+    st.session_state["theme_choice"] = "Light"
+
+if st.session_state["trigger_collapse"]:
+    st.session_state["trigger_collapse"] = False
+    collapse_sidebar_js()
 
 user_chats = list_chats(sb, user.id)
 if not user_chats:
@@ -486,24 +699,42 @@ user_notebooks = list_notebooks(sb, user.id)
 if "active_notebook_id" not in st.session_state and user_notebooks:
     st.session_state["active_notebook_id"] = user_notebooks[0]["id"]
 
-# --- Left Sidebar (Gemini-Inspired Structure) ---
-with st.sidebar:
-    st.markdown(
-        f"""
-        <div class="account-card">
-            <div class="account-email">{user.email}</div>
-            <div class="account-meta">
-                <span class="plan-badge">{plan}</span>
-                <span>{usage_today}/{limit} today</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+section = st.session_state["nav_section"]
+display_name = st.session_state.get("display_name_override") or (user.email or "User").split("@")[0].capitalize()
+initials = get_initials(display_name)
 
-    st.markdown('<div class="new-chat-wrap">', unsafe_allow_html=True)
-    if st.button("New chat", icon="✏️", use_container_width=True):
-        # Reuse an empty active chat instead of stacking blank chats
+# --- Left Sidebar ---
+with st.sidebar:
+    top_brand_col, top_search_col, top_close_col = st.columns([4.4, 1, 1])
+    with top_brand_col:
+        st.markdown(
+            f'<div class="noesis-brand-left"><span class="noesis-sparkle">✦</span><span>{APP_NAME}</span></div>',
+            unsafe_allow_html=True,
+        )
+    with top_search_col:
+        st.markdown('<div class="top-icon-btn">', unsafe_allow_html=True)
+        if st.button("🔍", key="top_search_toggle", help="Search chats"):
+            st.session_state["show_chat_search"] = not st.session_state["show_chat_search"]
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+    with top_close_col:
+        st.markdown('<div class="top-icon-btn">', unsafe_allow_html=True)
+        if st.button("◫", key="top_close_sidebar", help="Close sidebar"):
+            st.session_state["trigger_collapse"] = True
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    if st.session_state["show_chat_search"]:
+        search_q = st.text_input(
+            "Search chats",
+            placeholder="Search saved chats...",
+            key="chat_search_box",
+            label_visibility="collapsed",
+        )
+    else:
+        search_q = ""
+
+    if st.button("New chat", icon="📝", use_container_width=True):
         current_c = next((c for c in user_chats if c["id"] == st.session_state["active_chat_id"]), None)
         if current_c and not (current_c.get("messages") or []):
             st.session_state["active_chat_id"] = current_c["id"]
@@ -512,36 +743,638 @@ with st.sidebar:
             st.session_state["active_chat_id"] = new_c["id"]
         st.session_state["nav_section"] = "Chat"
         st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
 
-    for sec_label, sec_key, sec_icon in [
-        ("Library", "Library", "📚"),
+    for label, key, icon in [
+        ("Library", "Library", "⊞"),
         ("Images", "Images", "🖼️"),
-        ("Scheduled", "Scheduled", "⏰"),
+        ("Scheduled", "Scheduled", "🕒"),
         ("Students", "Students", "🎓"),
     ]:
-        active_marker = "• " if st.session_state["nav_section"] == sec_key else ""
-        if st.button(f"{active_marker}{sec_label}", icon=sec_icon, use_container_width=True):
-            st.session_state["nav_section"] = sec_key
+        row_cls = "active-nav-row" if section == key else ""
+        st.markdown(f'<div class="{row_cls}">', unsafe_allow_html=True)
+        if st.button(label, icon=icon, key=f"rail_nav_{key}", use_container_width=True):
+            st.session_state["nav_section"] = key
             st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
-    st.markdown('<div class="section-label">Notebooks</div>', unsafe_allow_html=True)
-    if st.button("New notebook", icon="➕", use_container_width=True):
+    more_arrow = "▾" if st.session_state["show_more_rail"] else "▸"
+    if st.button(f"More  {more_arrow}", icon="⋯", key="rail_more_btn", use_container_width=True):
+        st.session_state["show_more_rail"] = not st.session_state["show_more_rail"]
+        st.rerun()
+
+    if st.session_state["show_more_rail"]:
+        for m_label, m_key, m_icon in [
+            ("Customise", "Customise", "🎨"),
+            ("Videos", "Videos", "🎬"),
+            ("Plugins", "Plugins", "🧩"),
+            ("Explore", "Explore", "🧭"),
+            ("My Notes", "My Notes", "🗒️"),
+            ("Projects", "Projects", "📁"),
+        ]:
+            sub_cls = "more-sub-active" if section == m_key else "more-sub-row"
+            st.markdown(f'<div class="{sub_cls}">', unsafe_allow_html=True)
+            if st.button(m_label, icon=m_icon, key=f"rail_more_{m_key}", use_container_width=True):
+                st.session_state["nav_section"] = m_key
+                st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
+
+    # Notebooks block
+    st.markdown('<div class="rail-muted-label">Notebooks</div>', unsafe_allow_html=True)
+    if st.button("New notebook", icon="➕", key="rail_new_nb", use_container_width=True):
         created_nb = create_notebook(sb, user.id, "New Study Notebook")
         st.session_state["active_notebook_id"] = created_nb["id"]
         st.session_state["nav_section"] = "Notebooks"
         st.rerun()
 
-    for nb in user_notebooks[:5]:
-        nb_title = nb.get("title") or "Untitled Notebook"
-        is_nb_active = st.session_state["nav_section"] == "Notebooks" and (
-            st.session_state.get("active_notebook_id") == nb["id"]
-        )
-        prefix = "▸ " if is_nb_active else "📓 "
-        if st.button(f"{prefix}{nb_title}", key=f"nb_side_{nb['id']}", use_container_width=True):
-            st.session_state["active_notebook_id"] = nb["id"]
-            st.session_state["nav_section"] = "Notebooks"
+    if section in ("Notebooks", "My Notes"):
+        for nb in user_notebooks[:6]:
+            nb_title = nb.get("title") or "Untitled Notebook"
+            is_nb_sel = st.session_state.get("active_notebook_id") == nb["id"]
+            cls = "active-nav-row" if is_nb_sel else ""
+            st.markdown(f'<div class="{cls}">', unsafe_allow_html=True)
+            if st.button(nb_title, key=f"rail_nb_{nb['id']}", use_container_width=True):
+                st.session_state["active_notebook_id"] = nb["id"]
+                st.session_state["nav_section"] = "Notebooks"
+                st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
+
+    # "All" chats block
+    col_all, col_filter = st.columns([5, 1])
+    with col_all:
+        st.markdown('<div class="rail-all-row"><span>All</span></div>', unsafe_allow_html=True)
+    with col_filter:
+        if st.button("⧩", key="rail_filter_btn", help="Filter active chats"):
+            st.session_state["only_active_filter"] = not st.session_state["only_active_filter"]
             st.rerun()
 
-    st.markdown('<div class="section-label">Recent Chats</div>', unsafe_allow_html=True)
-    named_chats = [c for c in user_chats if (c.get("messages") or []) or c["id"] == st.session_state["active_chat_id"]]
+    visible_chats = [
+        c for c in user_chats if (c.get("messages") or []) or c["id"] == st.session_state["active_chat_id"]
+    ]
+    if search_q.strip():
+        q_low = search_q.strip().lower()
+        visible_chats = [c for c in visible_chats if q_low in (c.get("title") or "").lower()]
+    if st.session_state["only_active_filter"]:
+        visible_chats = [c for c in visible_chats if len(c.get("messages") or []) >= 2]
+
+    for idx_c, c in enumerate(visible_chats[:15]):
+        chat_title = c.get("title") or "New Study Chat"
+        is_current = (c["id"] == st.session_state["active_chat_id"]) and (section == "Chat")
+        has_blue_dot = (idx_c == 7 and len(visible_chats) > 7 and not is_current)
+        label_with_dot = f"{chat_title}  🔵" if has_blue_dot else chat_title
+        row_cls = "active-nav-row" if is_current else ""
+        st.markdown(f'<div class="{row_cls}">', unsafe_allow_html=True)
+        if st.button(label_with_dot, key=f"rail_chat_{c['id']}", use_container_width=True):
+            st.session_state["active_chat_id"] = c["id"]
+            st.session_state["nav_section"] = "Chat"
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # Bottom-left profile chip & menu
+    st.markdown(
+        f"""
+        <div class="profile-trigger-wrap">
+            <div class="profile-chip-row">
+                <div class="profile-initials-badge">{initials}</div>
+                <div>
+                    <div class="profile-name-text">{display_name}</div>
+                    <div class="profile-plan-text">{plan.capitalize()}</div>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.popover(f"{display_name} · {plan.capitalize()}", use_container_width=True):
+        st.markdown(f"**{initials} — {display_name}**  \n`{plan.capitalize()}` · `{usage_today}/{limit}` today")
+        st.divider()
+        if st.button("✦ Upgrade plan", key="menu_upgrade_plan", use_container_width=True):
+            st.session_state["nav_section"] = "Students"
+            st.rerun()
+        if st.button("◔ Personalization", key="menu_personalization", use_container_width=True):
+            st.session_state["nav_section"] = "Settings"
+            st.session_state["settings_tab"] = "Personal Intelligence"
+            st.rerun()
+        if st.button("◉ Profile", key="menu_profile", use_container_width=True):
+            st.session_state["nav_section"] = "Settings"
+            st.session_state["settings_tab"] = "Profile"
+            st.rerun()
+        if st.button("⚙ Settings", key="menu_settings", use_container_width=True):
+            st.session_state["nav_section"] = "Settings"
+            st.session_state["settings_tab"] = "Usage limits"
+            st.rerun()
+        st.divider()
+        if st.button("🛟 Help", key="menu_help", use_container_width=True):
+            st.session_state["nav_section"] = "Settings"
+            st.session_state["settings_tab"] = "Help"
+            st.rerun()
+        if st.button("↪ Log out", key="menu_logout", use_container_width=True):
+            sb.auth.sign_out()
+            st.session_state.clear()
+            st.rerun()
+
+# --- Main Workspace Top Bar ---
+active_mode_name = st.session_state["selected_chat_mode"]
+st.markdown(
+    f"""
+    <div class="main-topbar">
+        <span style="font-weight:600; color:#1f1f1f;">✦ {APP_NAME}</span>
+        <span class="main-section-pill">{section} · {active_mode_name}</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- 1. Chat ---
+if section == "Chat":
+    active_chat = next(c for c in user_chats if c["id"] == st.session_state["active_chat_id"])
+    messages: list[dict] = list(active_chat.get("messages") or [])
+    current_title = active_chat.get("title") or "New Study Chat"
+
+    if messages:
+        col_title, col_rename, col_clear, col_del = st.columns([5.5, 1.5, 1, 1])
+        with col_title:
+            st.subheader(current_title)
+        with col_rename:
+            with st.popover("Rename", use_container_width=True):
+                new_title_val = st.text_input("Chat name", value=current_title, key="rename_chat_input")
+                if st.button("Save", key="save_rename_btn", type="primary"):
+                    save_chat(sb, active_chat["id"], new_title_val.strip() or "New Study Chat", messages)
+                    st.rerun()
+        with col_clear:
+            if st.button("Clear", use_container_width=True):
+                messages = []
+                save_chat(sb, active_chat["id"], current_title, messages)
+                st.rerun()
+        with col_del:
+            if st.button("Delete", use_container_width=True):
+                delete_chat(sb, active_chat["id"])
+                st.session_state.pop("active_chat_id", None)
+                st.rerun()
+
+    starter_prompt = st.session_state.pop("pending_starter_prompt", None)
+
+    if not messages and not starter_prompt:
+        _, hero_center, _ = st.columns([1, 3.2, 1])
+        with hero_center:
+            st.markdown('<div class="hero-greeting">What’s on your mind today?</div>', unsafe_allow_html=True)
+
+            st.markdown('<div class="hero-pill-shell">', unsafe_allow_html=True)
+            p_plus, p_text, p_think, p_mic, p_send = st.columns([0.65, 5.2, 1.35, 0.75, 0.75])
+            with p_plus:
+                with st.popover("➕", help="Add context or tools"):
+                    st.caption("Quick Context")
+                    uploaded_note = st.file_uploader("Attach text/notes (.txt, .md)", type=["txt", "md"], key="hero_file")
+                    if uploaded_note:
+                        file_content = uploaded_note.read().decode("utf-8", errors="ignore")[:3000]
+                        st.session_state["attached_study_text"] = file_content
+                        st.success(f"Attached {uploaded_note.name}")
+                    ws_on = st.toggle("🌐 Search the web", value=st.session_state["web_search_enabled"], key="hero_ws_tog")
+                    st.session_state["web_search_enabled"] = ws_on
+            with p_text:
+                hero_input = st.text_input(
+                    f"Ask {APP_NAME}",
+                    placeholder=f"Ask {APP_NAME}",
+                    key="hero_prompt_box",
+                    label_visibility="collapsed",
+                )
+            with p_think:
+                think_lbl = "🧠 Think ✓" if st.session_state["think_mode_enabled"] else "🧠 Think"
+                if st.button(think_lbl, key="hero_think_btn", use_container_width=True):
+                    st.session_state["think_mode_enabled"] = not st.session_state["think_mode_enabled"]
+                    st.rerun()
+            with p_mic:
+                with st.popover("🎙️", help="Voice note"):
+                    st.caption("Record a quick voice note")
+                    st.audio_input("Speak your question", key="hero_voice_rec")
+            with p_send:
+                hero_send_clicked = st.button("↑", key="hero_send_btn", type="primary", use_container_width=True)
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            if hero_send_clicked and hero_input.strip():
+                attached = st.session_state.pop("attached_study_text", "")
+                starter_prompt = (
+                    f"{hero_input.strip()}\n\n[Attached Context]:\n{attached}"
+                    if attached
+                    else hero_input.strip()
+                )
+
+            st.markdown('<div class="hero-action-list">', unsafe_allow_html=True)
+            if st.button("🖼️   Create an image or sticker", key="hero_act_img", use_container_width=True):
+                st.session_state["nav_section"] = "Images"
+                st.rerun()
+            if st.button("✏️   Write or edit", key="hero_act_write", use_container_width=True):
+                starter_prompt = "Help me write or edit a clear, well-structured study summary or essay. Ask me what topic or draft I want to work on."
+            if st.button("🌐   Search the web", key="hero_act_web", use_container_width=True):
+                st.session_state["web_search_enabled"] = True
+                starter_prompt = "Search the web and give me an up-to-date overview of the latest breakthroughs in AI for education."
+            st.markdown("</div>", unsafe_allow_html=True)
+
+    for idx, msg in enumerate(messages):
+        role = "assistant" if msg.get("role") == "model" else "user"
+        with st.chat_message(role):
+            st.markdown(msg.get("content", ""))
+            if role == "assistant" and msg.get("content"):
+                if st.button("Save to Library", key=f"save_lib_{active_chat['id']}_{idx}"):
+                    add_library_item(
+                        sb,
+                        user.id,
+                        topic=current_title,
+                        goal="Chat Note",
+                        content=msg["content"],
+                    )
+                    st.toast("Saved to Library!")
+
+    st.markdown('<div class="mode-bar-card">', unsafe_allow_html=True)
+    m_col1, m_col2, m_col3 = st.columns([2.2, 4.8, 1.3])
+    with m_col1:
+        with st.popover(f"✓ {active_mode_name}  ⌃", use_container_width=True):
+            st.markdown("**Select Mode**")
+            for mode_label, mode_info in CHAT_MODES.items():
+                is_sel = st.session_state["selected_chat_mode"] == mode_label
+                prefix = "✓ " if is_sel else "🔒 " if (plan == "free" and mode_label != "Auto") else ""
+                if st.button(f"{prefix}{mode_label}", key=f"mode_pick_{mode_label}", use_container_width=True):
+                    st.session_state["selected_chat_mode"] = mode_label
+                    st.rerun()
+                st.markdown(
+                    f'<div class="mode-option-desc">{mode_info["subtitle"]}</div>',
+                    unsafe_allow_html=True,
+                )
+    with m_col2:
+        badges = [f"Mode: **{active_mode_name}**"]
+        if st.session_state["think_mode_enabled"]:
+            badges.append("🧠 Think ON")
+        if st.session_state["web_search_enabled"]:
+            badges.append("🌐 Web Search ON")
+        st.caption(" · ".join(badges))
+    with m_col3:
+        if st.button("Upgrade", key="chat_upgrade_pill", use_container_width=True):
+            st.session_state["nav_section"] = "Students"
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    typed_prompt = st.chat_input(f"Ask {APP_NAME} to explain, quiz, or summarize...")
+    prompt = typed_prompt or starter_prompt
+
+    if prompt:
+        if usage_today >= limit:
+            st.warning(f"Daily limit reached ({usage_today}/{limit} on `{plan}` plan). Upgrade to continue today.")
+            st.stop()
+
+        messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        title = current_title
+        if not title or title == "New Study Chat":
+            title = make_chat_title(prompt)
+
+        with st.chat_message("assistant"):
+            try:
+                reply_text = st.write_stream(stream_gemini_reply(gemini, messages))
+            except errors.APIError as e:
+                reply_text = f"Gemini API error ({getattr(e, 'code', 'error')}): {e}"
+                st.error(reply_text)
+            except Exception as e:
+                reply_text = f"Unexpected error: {e}"
+                st.error(reply_text)
+
+        if reply_text and not str(reply_text).startswith(("Gemini API error", "Unexpected error")):
+            messages.append({"role": "model", "content": str(reply_text)})
+            save_chat(sb, active_chat["id"], title, messages)
+            increment_usage(sb, user.id, usage_today)
+            st.rerun()
+
+# --- 2. Notebooks & My Notes ---
+elif section in ("Notebooks", "My Notes"):
+    st.subheader("My Notes & Notebooks")
+    user_notebooks = list_notebooks(sb, user.id)
+    if not user_notebooks:
+        user_notebooks = [create_notebook(sb, user.id, "Study Notes")]
+        st.session_state["active_notebook_id"] = user_notebooks[0]["id"]
+
+    active_nb = next(
+        (n for n in user_notebooks if n["id"] == st.session_state.get("active_notebook_id")),
+        user_notebooks[0],
+    )
+    nb_title_input = st.text_input("Note / Notebook Title", value=active_nb.get("title", ""), key="nb_title_field")
+    nb_notes_input = st.text_area(
+        "Study Notes",
+        value=active_nb.get("notes_text", ""),
+        height=350,
+        key="nb_notes_field",
+    )
+    if st.button("Save Notes", type="primary"):
+        save_notebook(sb, active_nb["id"], nb_title_input.strip() or "Untitled Notebook", nb_notes_input)
+        st.success("Notes saved!")
+        st.rerun()
+
+# --- 3. Library ---
+elif section == "Library":
+    st.subheader("Library")
+    with st.expander("Add Study Item", expanded=False):
+        with st.form("add_library_form"):
+            topic = st.text_input("Topic")
+            goal = st.selectbox("Goal", ["Summary", "Flashcards", "Practice Questions", "Formula Sheet"])
+            content = st.text_area("Content", height=150)
+            submitted = st.form_submit_button("Save to Library", type="primary")
+        if submitted and topic.strip() and content.strip():
+            add_library_item(sb, user.id, topic.strip(), goal, content.strip())
+            st.success("Added to Library!")
+            st.rerun()
+
+    items = list_library_items(sb, user.id)
+    if not items:
+        st.info("No saved study items yet. Save any assistant response from Chat or add one above.")
+    for item in items:
+        with st.expander(f"{item['topic']} · {item['goal']}"):
+            st.markdown(item["content"])
+
+# --- 4. Images ---
+elif section == "Images":
+    st.subheader("Images & Stickers")
+    st.caption("Generate study diagrams, visual aids, and clean stickers.")
+    img_prompt = st.text_input("Describe the study diagram, image, or sticker")
+    if st.button("Generate", type="primary") and img_prompt.strip():
+        if usage_today >= limit:
+            st.warning(f"Daily limit reached ({usage_today}/{limit} on `{plan}` plan).")
+            st.stop()
+        try:
+            prompt_final = img_prompt.strip()
+            if st.session_state["media_watermark"]:
+                prompt_final = f"{prompt_final} (Generated in {APP_NAME})"
+            result = gemini.models.generate_images(
+                model=IMAGE_MODEL_NAME,
+                prompt=f"Clean educational study diagram or visual illustration, clear labels, high clarity: {prompt_final}",
+                config=types.GenerateImagesConfig(number_of_images=1, output_mime_type="image/png"),
+            )
+            if result.generated_images:
+                img_bytes = result.generated_images[0].image.image_bytes
+                st.image(img_bytes, caption=img_prompt.strip(), use_container_width=True)
+                increment_usage(sb, user.id, usage_today)
+            else:
+                st.warning("No image returned.")
+        except Exception as e:
+            st.error(f"Could not generate image: {e}")
+
+# --- 5. Scheduled ---
+elif section == "Scheduled":
+    st.subheader("Scheduled")
+    with st.form("schedule_form"):
+        sched_topic = st.text_input("Study Topic")
+        sched_goal = st.selectbox("Goal", ["Explain", "Quiz / Practice", "Review Notes", "Flashcards"])
+        col_d, col_t = st.columns(2)
+        with col_d:
+            sched_date = st.date_input("Date", value=date.today())
+        with col_t:
+            sched_time = st.time_input("Time", value=dt_time(18, 0))
+        sched_submit = st.form_submit_button("Schedule Session", type="primary")
+
+    if sched_submit and sched_topic.strip():
+        dt_combined = datetime.combine(sched_date, sched_time).replace(tzinfo=timezone.utc).isoformat()
+        add_scheduled_item(sb, user.id, sched_topic.strip(), sched_goal, dt_combined)
+        st.success("Session scheduled!")
+        st.rerun()
+
+    sched_list = list_scheduled_items(sb, user.id)
+    for row in sched_list:
+        c1, c2 = st.columns([5, 1])
+        with c1:
+            status_badge = "✅" if row.get("status") == "done" else "⏳"
+            st.write(f"{status_badge} **{row['topic']}** ({row['goal']}) — `{row['scheduled_for'][:16]}`")
+        with c2:
+            btn_label = "Undo" if row.get("status") == "done" else "Done"
+            if st.button(btn_label, key=f"sched_{row['id']}"):
+                toggle_scheduled_status(sb, row["id"], row.get("status", "pending"))
+                st.rerun()
+
+# --- 6. Students ---
+elif section == "Students":
+    st.subheader("Students & Plans")
+    st.write(f"**Account:** {user.email} · **Current Plan:** `{plan}` · **Today's Usage:** `{usage_today}/{limit}`")
+
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.markdown("### Free")
+        st.write("20 daily requests")
+        st.write("Chats & notebooks")
+    with col2:
+        st.markdown("### Student")
+        st.write("100 daily requests")
+        st.write("Practice & study tools")
+    with col3:
+        st.markdown("### Pro")
+        st.write("500 daily requests")
+        st.write("Full workspace & diagrams")
+
+# --- 7. Customise ---
+elif section == "Customise":
+    st.subheader(f"Customise {APP_NAME}")
+    tone_options = [
+        "Clear & Concise",
+        "Step-by-Step Deep Dive",
+        "Socratic Tutor (Asks Guiding Questions)",
+        "Exam & Marking Scheme Focused",
+    ]
+    current_tone = st.session_state.get("custom_tone", tone_options[0])
+    chosen_tone = st.selectbox("Tutoring Style", tone_options, index=tone_options.index(current_tone))
+    custom_instr = st.text_area(
+        "Custom Instructions",
+        value=st.session_state.get("custom_instructions", ""),
+        height=140,
+    )
+    if st.button("Save Customisation", type="primary"):
+        st.session_state["custom_tone"] = chosen_tone
+        st.session_state["custom_instructions"] = custom_instr
+        st.success("Custom preferences saved!")
+
+# --- 8. Videos ---
+elif section == "Videos":
+    st.subheader("Videos & Lecture Study Guides")
+    vid_topic = st.text_input("Enter a lecture topic or paste a video title")
+    if st.button("Generate Video Study Guide", type="primary") and vid_topic.strip():
+        new_c = create_chat(sb, user.id, f"Video: {make_chat_title(vid_topic)}")
+        st.session_state["active_chat_id"] = new_c["id"]
+        st.session_state["nav_section"] = "Chat"
+        st.session_state["pending_starter_prompt"] = (
+            f"Create a structured video lecture study guide for '{vid_topic.strip()}' with: "
+            "1) Key chapter breakdown, 2) Core concepts explained simply, and 3) 3 recommended YouTube search queries."
+        )
+        st.rerun()
+
+# --- 9. Plugins ---
+elif section == "Plugins":
+    st.subheader("Study Plugins")
+    all_plugins = [
+        "Flashcard Builder",
+        "Step-by-Step Math & Formula Solver",
+        "Active Recall Quiz Mode",
+        "Exam Marking Rubric Checker",
+        "Code & Colab Debugger",
+    ]
+    selected_plugins = st.multiselect(
+        "Active Plugins",
+        options=all_plugins,
+        default=st.session_state.get("enabled_plugins", ["Flashcard Builder", "Active Recall Quiz Mode"]),
+    )
+    if st.button("Apply Plugins", type="primary"):
+        st.session_state["enabled_plugins"] = selected_plugins
+        st.success(f"{len(selected_plugins)} plugin(s) active!")
+
+# --- 10. Explore ---
+elif section == "Explore":
+    st.subheader("Explore Study Templates")
+    templates = [
+        ("Deep Learning & Python", "Build an LSTM / HAR project step by step in Google Colab with clean explanations."),
+        ("FSc / High School Chemistry", "Summarize key long questions, reactions, and passing marks breakdown."),
+        ("IELTS & PTE Prep", "Give me high-scoring speaking and writing templates with vocabulary upgrades."),
+        ("FastAPI & Backend Dev", "Guide me through setting up FastAPI, Uvicorn, and REST endpoints from scratch."),
+    ]
+    for t_title, t_prompt in templates:
+        with st.container(border=True):
+            st.markdown(f"**{t_title}**")
+            st.caption(t_prompt)
+            if st.button(f"Start: {t_title}", key=f"exp_{t_title}"):
+                new_c = create_chat(sb, user.id, t_title)
+                st.session_state["active_chat_id"] = new_c["id"]
+                st.session_state["nav_section"] = "Chat"
+                st.session_state["pending_starter_prompt"] = t_prompt
+                st.rerun()
+
+# --- 11. Projects ---
+elif section == "Projects":
+    st.subheader("Projects")
+    with st.form("project_form"):
+        proj_name = st.text_input("Project Name")
+        proj_stage = st.selectbox("Stage", ["Planning", "In Progress", "Testing / Review", "Completed"])
+        proj_target = st.date_input("Target Date", value=date.today())
+        proj_submit = st.form_submit_button("Add Project", type="primary")
+    if proj_submit and proj_name.strip():
+        dt_iso = datetime.combine(proj_target, dt_time(17, 0)).replace(tzinfo=timezone.utc).isoformat()
+        add_scheduled_item(sb, user.id, f"[Project] {proj_name.strip()}", proj_stage, dt_iso)
+        st.success("Project added!")
+        st.rerun()
+
+    all_sched = list_scheduled_items(sb, user.id)
+    projects = [r for r in all_sched if str(r.get("topic", "")).startswith("[Project]")]
+    if not projects:
+        st.info("No projects yet. Add your first study or coding project above.")
+    for p in projects:
+        c1, c2 = st.columns([5, 1])
+        with c1:
+            badge = "✅" if p.get("status") == "done" else "📁"
+            clean_name = p["topic"].replace("[Project] ", "", 1)
+            st.write(f"{badge} **{clean_name}** · `{p['goal']}` — Due `{p['scheduled_for'][:10]}`")
+        with c2:
+            lbl = "Reopen" if p.get("status") == "done" else "Finish"
+            if st.button(lbl, key=f"proj_{p['id']}"):
+                toggle_scheduled_status(sb, p["id"], p.get("status", "pending"))
+                st.rerun()
+
+# --- 12. Settings (Account, Preferences, Data & privacy) ---
+elif section == "Settings":
+    st.subheader("Settings")
+    settings_options = [
+        "Usage limits",
+        "Profile",
+        "Personal Intelligence",
+        "Avatar",
+        "Gems",
+        "Theme",
+        "Media watermark",
+        "Developer Mode",
+        "Import memory",
+        "Your public links",
+        "Send feedback",
+        "Help",
+        "Location",
+        "Chat History",
+    ]
+    current_s = st.session_state.get("settings_tab", "Usage limits")
+    chosen_s = st.selectbox(
+        "Settings Section",
+        settings_options,
+        index=settings_options.index(current_s) if current_s in settings_options else 0,
+    )
+    st.session_state["settings_tab"] = chosen_s
+
+    st.markdown('<div class="settings-group-title">Account</div>', unsafe_allow_html=True)
+    if chosen_s == "Usage limits":
+        st.info(f"Daily Usage: **{usage_today} / {limit}** requests today on `{plan}` plan.")
+        if st.session_state.get("last_timing"):
+            st.caption(f"Last stream telemetry: {st.session_state['last_timing']}")
+        if st.button("View Plans & Upgrade"):
+            st.session_state["nav_section"] = "Students"
+            st.rerun()
+
+    elif chosen_s == "Profile":
+        new_disp = st.text_input("Display Name", value=display_name)
+        st.text_input("Email", value=user.email or "", disabled=True)
+        if st.button("Save Profile Name", type="primary"):
+            st.session_state["display_name_override"] = new_disp.strip() or display_name
+            st.success("Profile name updated!")
+            st.rerun()
+
+    st.markdown('<div class="settings-group-title">Preferences</div>', unsafe_allow_html=True)
+    if chosen_s == "Personal Intelligence":
+        pi_val = st.toggle("Enable Personal Intelligence context", value=st.session_state["personal_intelligence"])
+        st.session_state["personal_intelligence"] = pi_val
+        st.caption("Uses your study context and custom preferences to personalize answers.")
+
+    elif chosen_s == "Avatar":
+        av_val = st.selectbox("Avatar Style", ["Classic Initials", "Scholar Badge", "Minimalist Dot"], index=0)
+        st.session_state["avatar_style"] = av_val
+        st.write(f"**Preview:** `{initials}` · {display_name} ({av_val})")
+
+    elif chosen_s == "Gems":
+        gem_val = st.selectbox(
+            "Select Active Gem Preset",
+            ["Study Tutor", "Exam Coach", "Code & Lab Assistant", "Essay & Summary Editor"],
+            index=0,
+        )
+        st.session_state["selected_gem"] = gem_val
+        st.success(f"Active Gem set to: {gem_val}")
+
+    elif chosen_s == "Theme":
+        th_val = st.radio("Theme Mode", ["Light", "System"], horizontal=True)
+        st.session_state["theme_choice"] = th_val
+        st.caption("Theme preference saved.")
+
+    elif chosen_s == "Media watermark":
+        wm_val = st.toggle("Include workspace tag on generated visuals", value=st.session_state["media_watermark"])
+        st.session_state["media_watermark"] = wm_val
+
+    elif chosen_s == "Developer Mode":
+        dev_val = st.toggle("Show latency & debug telemetry", value=st.session_state["developer_mode"])
+        st.session_state["developer_mode"] = dev_val
+        if dev_val and st.session_state.get("last_timing"):
+            st.code(st.session_state["last_timing"])
+
+    st.markdown('<div class="settings-group-title">Data & privacy</div>', unsafe_allow_html=True)
+    if chosen_s == "Import memory":
+        mem_text = st.text_area("Paste study notes or prior memory to save into a Notebook", height=120)
+        if st.button("Import into Notebook") and mem_text.strip():
+            nb = create_notebook(sb, user.id, "Imported Memory")
+            save_notebook(sb, nb["id"], "Imported Memory", mem_text.strip())
+            st.success("Memory imported into a new Notebook!")
+
+    elif chosen_s == "Your public links":
+        st.caption("You currently have no public shared links. All chats and study items stay private under RLS.")
+
+    elif chosen_s == "Send feedback":
+        fb_text = st.text_area("Share feedback or report an issue", height=100)
+        if st.button("Submit Feedback") and fb_text.strip():
+            add_library_item(sb, user.id, "App Feedback", "Feedback", fb_text.strip())
+            st.success("Feedback recorded!")
+
+    elif chosen_s == "Help":
+        st.write(f"**{APP_NAME} Help:** Use **New chat** for study sessions, **Notebooks** for long-form notes, **Library** for saved cards, and **Scheduled** for study reminders.")
+
+    elif chosen_s == "Location":
+        loc_val = st.text_input("Study Location / Timezone Context", value="Faisalabad, Punjab, Pakistan (PKT)")
+        st.caption(f"Current location context: {loc_val}")
+
+    elif chosen_s == "Chat History":
+        st.write(f"Total saved chats: **{len(user_chats)}**")
+        if st.button("Open Chat Workspace"):
+            st.session_state["nav_section"] = "Chat"
+            st.rerun()
